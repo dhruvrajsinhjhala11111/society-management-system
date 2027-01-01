@@ -3,7 +3,7 @@ const User = require('../models/User');
 const Property = require('../models/Property');
 const Notification = require('../models/Notification');
 const { generateMonthlyBills, markOverdueBills, generateReceiptNumber } = require('../utils/billingCalculator');
-const razorpay = require('../utils/razorpay');
+const jioonepay = require('../utils/jioonepay');
 const { validateUPI, validateCard, validateBank } = require('../utils/paymentValidator');
 
 // @desc    Generate bills (Admin trigger or Cron)
@@ -264,13 +264,14 @@ exports.markOverdue = async (req, res) => {
   }
 };
 
-// @desc    Get Razorpay payment configuration
+// @desc    Get JioOnePay payment configuration
 // @route   GET /api/billing/payment-config
 exports.getPaymentConfig = async (req, res) => {
   try {
     res.json({
-      keyId: razorpay.keyId,
-      isConfigured: razorpay.isConfigured,
+      gateway: 'jioonepay',
+      merchantId: jioonepay.merchantId,
+      isConfigured: jioonepay.isConfigured,
       currency: 'INR',
       societyName: 'Dwarkesh Ratna Co-op Housing Society',
     });
@@ -279,9 +280,9 @@ exports.getPaymentConfig = async (req, res) => {
   }
 };
 
-// @desc    Create Razorpay order for bill payment
-// @route   POST /api/billing/:id/create-razorpay-order
-exports.createRazorpayOrder = async (req, res) => {
+// @desc    Initiate JioOnePay sale for bill payment
+// @route   POST /api/billing/:id/create-jioonepay-order
+exports.createJioOnePayOrder = async (req, res) => {
   try {
     const bill = await Bill.findById(req.params.id)
       .populate('propertyId', 'block flatNumber')
@@ -295,26 +296,34 @@ exports.createRazorpayOrder = async (req, res) => {
       return res.status(400).json({ message: 'This bill has already been paid.' });
     }
 
-    const receipt = bill.receiptNumber || `INV_${bill._id.toString().slice(-8).toUpperCase()}`;
+    const receipt = bill.invoiceNumber || bill.receiptNumber || `INV_${bill._id.toString().slice(-8).toUpperCase()}`;
+    const merchantTxnNo = jioonepay.generateMerchantTxnNo('DR');
 
-    const order = await razorpay.createOrder({
+    const sale = await jioonepay.initiateSale({
       amount: bill.amount,
-      currency: 'INR',
-      receipt,
-      notes: {
-        billId: bill._id.toString(),
-        month: bill.month,
-        residentName: bill.residentId?.name || req.user.name,
-        flat: bill.propertyId ? `${bill.propertyId.block}-${bill.propertyId.flatNumber}` : 'Flat',
-      },
+      merchantTxnNo,
+      customerEmailID: bill.residentId?.email || req.user.email || '',
+      customerMobileNo: bill.residentId?.phone || req.user.phone || '',
+      addlParam1: bill._id.toString(),
+      addlParam2: bill.month,
     });
 
+    // Save merchantTxnNo and tranCtx for callback / status check matching
+    bill.merchantTxnNo = sale.merchantTxnNo;
+    bill.tranCtx = sale.tranCtx || '';
+    bill.paymentGateway = 'jioonepay';
+    await bill.save();
+
     res.json({
-      orderId: order.id,
-      amount: order.amount,
-      currency: order.currency,
-      keyId: order.keyId,
-      isSimulated: order.isSimulated,
+      merchantTxnNo: sale.merchantTxnNo,
+      tranCtx: sale.tranCtx,
+      redirectURI: sale.redirectURI,
+      checkoutUrl: sale.checkoutUrl,
+      amount: sale.amountInPaise,
+      formattedAmount: sale.amount,
+      currency: sale.currency,
+      merchantId: sale.merchantId,
+      isSimulated: sale.isSimulated,
       bill: {
         id: bill._id,
         amount: bill.amount,
@@ -326,20 +335,91 @@ exports.createRazorpayOrder = async (req, res) => {
       },
     });
   } catch (error) {
-    console.error('Failed to create Razorpay order:', error);
-    res.status(500).json({ message: error.message || 'Error creating Razorpay order' });
+    console.error('Failed to initiate JioOnePay sale:', error);
+    res.status(500).json({ message: error.message || 'Error initiating JioOnePay payment' });
   }
 };
 
-// @desc    Verify Razorpay payment and mark bill as paid
+// Helper to mark a bill paid and notify the resident
+const markBillAsPaid = async ({ bill, req, paymentId, paymentMethod, upiVpa, cardDetails, bankName, merchantTxnNo }) => {
+  if (paymentMethod && paymentMethod.includes('upi')) {
+    const vpaToCheck = upiVpa || 'resident@okhdfcbank';
+    const upiValidation = validateUPI(vpaToCheck);
+    if (upiVpa && !upiValidation.isValid) {
+      const err = new Error(upiValidation.message);
+      err.statusCode = 400;
+      throw err;
+    }
+    bill.upiVpa = upiValidation.vpa || vpaToCheck;
+    bill.bankName = upiValidation.bank || 'NPCI Linked Bank';
+    bill.bankReference = `UPI_RR_${Date.now().toString().slice(-8)}`;
+  } else if (paymentMethod && paymentMethod.includes('card')) {
+    if (cardDetails) {
+      const cardValidation = validateCard(cardDetails);
+      if (!cardValidation.isValid) {
+        const err = new Error(cardValidation.message);
+        err.statusCode = 400;
+        throw err;
+      }
+      bill.cardNetwork = cardValidation.network;
+      bill.cardLast4 = cardValidation.last4;
+      bill.bankName = `${cardValidation.network} Card Gateway`;
+    }
+  } else if (paymentMethod && paymentMethod.includes('netbanking')) {
+    const bankToCheck = bankName || 'HDFC Bank';
+    const bankValidation = validateBank(bankToCheck);
+    bill.bankName = bankValidation.bankName || bankToCheck;
+    bill.bankReference = `${bankValidation.code || 'BANK'}_TXN_${Date.now().toString().slice(-6)}`;
+  }
+
+  bill.status = 'paid';
+  bill.paymentGateway = 'jioonepay';
+  bill.paymentId = paymentId || `JOP_${Date.now()}`;
+  bill.merchantTxnNo = merchantTxnNo || bill.merchantTxnNo;
+  bill.paymentMethod = paymentMethod || 'jioonepay';
+  bill.paidAt = new Date();
+  bill.receiptNumber = bill.receiptNumber || generateReceiptNumber();
+  await bill.save();
+
+  const targetUserId = bill.residentId?._id || bill.residentId || req.user?._id;
+  if (targetUserId) {
+    await Notification.create({
+      userId: targetUserId,
+      title: 'Payment Successful',
+      message: `Your maintenance payment of ₹${bill.amount.toLocaleString()} for ${bill.month} is confirmed via JioOnePay. Receipt: ${bill.receiptNumber}`,
+      type: 'billing',
+      referenceId: bill._id,
+    });
+
+    const io = req.app.get('io');
+    if (io) {
+      io.to(`user_${targetUserId}`).emit('payment_success', {
+        billId: bill._id,
+        receiptNumber: bill.receiptNumber,
+        amount: bill.amount,
+        paymentId: bill.paymentId,
+        gateway: 'jioonepay',
+      });
+    }
+  }
+
+  return bill;
+};
+
+// @desc    Verify JioOnePay payment and mark bill as paid (sandbox / client verification)
 // @route   POST /api/billing/:id/verify-payment
-exports.verifyRazorpayPayment = async (req, res) => {
+exports.verifyJioOnePayPayment = async (req, res) => {
   try {
     const {
-      razorpay_order_id,
-      razorpay_payment_id,
-      razorpay_signature,
+      merchantTxnNo,
+      txnID,
+      paymentID,
+      secureHash,
+      responseCode,
       paymentMethod,
+      upiVpa,
+      cardDetails,
+      bankName,
     } = req.body;
 
     const bill = await Bill.findById(req.params.id)
@@ -354,79 +434,41 @@ exports.verifyRazorpayPayment = async (req, res) => {
       return res.status(400).json({ message: 'This bill has already been paid.' });
     }
 
-    const isValid = razorpay.verifySignature({
-      orderId: razorpay_order_id,
-      paymentId: razorpay_payment_id,
-      signature: razorpay_signature,
+    const verification = jioonepay.verifyPaymentResponse({
+      ...req.body,
+      merchantTxnNo: merchantTxnNo || bill.merchantTxnNo,
+      txnID,
+      paymentID,
+      secureHash,
+      responseCode,
     });
 
-    if (!isValid) {
-      return res.status(400).json({ message: 'Invalid payment signature. Verification failed.' });
+    if (!verification.isValid) {
+      return res.status(400).json({ message: verification.message || 'Invalid payment signature. Verification failed.' });
     }
 
-    // Validate UPI / Card / Bank services
-    if (paymentMethod && paymentMethod.includes('upi')) {
-      const vpaToCheck = req.body.upiVpa || 'resident@okhdfcbank';
-      const upiValidation = validateUPI(vpaToCheck);
-      if (req.body.upiVpa && !upiValidation.isValid) {
-        return res.status(400).json({ message: upiValidation.message });
-      }
-      bill.upiVpa = upiValidation.vpa || vpaToCheck;
-      bill.bankName = upiValidation.bank || 'NPCI Linked Bank';
-      bill.bankReference = `UPI_RR_${Date.now().toString().slice(-8)}`;
-    } else if (paymentMethod && paymentMethod.includes('card')) {
-      if (req.body.cardDetails) {
-        const cardValidation = validateCard(req.body.cardDetails);
-        if (!cardValidation.isValid) {
-          return res.status(400).json({ message: cardValidation.message });
-        }
-        bill.cardNetwork = cardValidation.network;
-        bill.cardLast4 = cardValidation.last4;
-        bill.bankName = `${cardValidation.network} Card Gateway`;
-      }
-    } else if (paymentMethod && paymentMethod.includes('netbanking')) {
-      const bankToCheck = req.body.bankName || 'HDFC Bank';
-      const bankValidation = validateBank(bankToCheck);
-      bill.bankName = bankValidation.bankName || bankToCheck;
-      bill.bankReference = `${bankValidation.code || 'BANK'}_TXN_${Date.now().toString().slice(-6)}`;
-    }
-
-    bill.status = 'paid';
-    bill.paymentId = razorpay_payment_id || `pay_${Date.now()}`;
-    bill.paymentMethod = paymentMethod || 'razorpay';
-    bill.paidAt = new Date();
-    bill.receiptNumber = bill.receiptNumber || generateReceiptNumber();
-    await bill.save();
-
-    // Create resident notification
-    await Notification.create({
-      userId: bill.residentId?._id || req.user._id,
-      title: 'Payment Successful',
-      message: `Your maintenance payment of ₹${bill.amount.toLocaleString()} for ${bill.month} is confirmed via Razorpay. Receipt: ${bill.receiptNumber}`,
-      type: 'billing',
-      referenceId: bill._id,
+    await markBillAsPaid({
+      bill,
+      req,
+      paymentId: txnID || paymentID || `JOP_${Date.now()}`,
+      merchantTxnNo: merchantTxnNo || bill.merchantTxnNo,
+      paymentMethod: paymentMethod || 'jioonepay',
+      upiVpa,
+      cardDetails,
+      bankName,
     });
-
-    // Notify via socket
-    const io = req.app.get('io');
-    if (io) {
-      io.to(`user_${bill.residentId?._id || req.user._id}`).emit('payment_success', {
-        billId: bill._id,
-        receiptNumber: bill.receiptNumber,
-        amount: bill.amount,
-        paymentId: bill.paymentId,
-      });
-    }
 
     res.json({
       success: true,
-      message: 'Payment verified and bill marked as paid successfully.',
+      message: 'Payment verified via JioOnePay and bill marked as paid successfully.',
       bill,
       receipt: {
         receiptNumber: bill.receiptNumber,
-        invoiceNumber: bill.receiptNumber,
+        invoiceNumber: bill.invoiceNumber || bill.receiptNumber,
         amount: bill.amount,
         paymentId: bill.paymentId,
+        merchantTxnNo: bill.merchantTxnNo,
+        paymentGateway: 'jioonepay',
         paymentMethod: bill.paymentMethod,
         upiVpa: bill.upiVpa,
         bankName: bill.bankName,
@@ -441,8 +483,87 @@ exports.verifyRazorpayPayment = async (req, res) => {
       },
     });
   } catch (error) {
-    console.error('Failed to verify Razorpay payment:', error);
-    res.status(500).json({ message: error.message || 'Error verifying Razorpay payment' });
+    console.error('Failed to verify JioOnePay payment:', error);
+    res.status(error.statusCode || 500).json({ message: error.message || 'Error verifying JioOnePay payment' });
+  }
+};
+
+// @desc    Handle JioOnePay returnURL callback (browser redirect / webhook POST or GET)
+// @route   POST/GET /api/billing/jioonepay/callback
+exports.handleJioOnePayCallback = async (req, res) => {
+  const payload = Object.keys(req.body || {}).length > 0 ? req.body : req.query || {};
+  const redirectBase = `${jioonepay.clientUrl}/resident/bills`;
+
+  try {
+    const merchantTxnNo = payload.merchantTxnNo;
+    if (!merchantTxnNo) {
+      return res.redirect(`${redirectBase}?payment=failed&reason=${encodeURIComponent('Missing transaction reference')}`);
+    }
+
+    const bill = await Bill.findOne({ merchantTxnNo })
+      .populate('propertyId', 'block flatNumber')
+      .populate('residentId', 'name email phone');
+
+    if (!bill) {
+      return res.redirect(`${redirectBase}?payment=failed&reason=${encodeURIComponent('Bill not found for transaction')}`);
+    }
+
+    if (bill.status === 'paid') {
+      return res.redirect(`${redirectBase}?payment=success&receipt=${encodeURIComponent(bill.receiptNumber || '')}`);
+    }
+
+    const verification = jioonepay.verifyPaymentResponse(payload);
+    if (!verification.isValid) {
+      return res.redirect(
+        `${redirectBase}?payment=failed&reason=${encodeURIComponent(verification.message || 'Payment verification failed')}`
+      );
+    }
+
+    const modeMap = {
+      UPI: 'jioonepay_upi',
+      Card: 'jioonepay_card',
+      NB: 'jioonepay_netbanking',
+    };
+    const resolvedMethod = modeMap[payload.paymentMode] || 'jioonepay';
+
+    await markBillAsPaid({
+      bill,
+      req,
+      paymentId: payload.txnID || payload.paymentID || merchantTxnNo,
+      merchantTxnNo,
+      paymentMethod: resolvedMethod,
+      bankName: payload.acqName || payload.bankName || '',
+    });
+
+    return res.redirect(`${redirectBase}?payment=success&receipt=${encodeURIComponent(bill.receiptNumber)}`);
+  } catch (error) {
+    console.error('JioOnePay callback error:', error);
+    return res.redirect(`${redirectBase}?payment=failed&reason=${encodeURIComponent(error.message || 'Callback error')}`);
+  }
+};
+
+// @desc    Check JioOnePay transaction status via Command API
+// @route   GET /api/billing/:id/jioonepay-status
+exports.checkJioOnePayStatus = async (req, res) => {
+  try {
+    const bill = await Bill.findById(req.params.id);
+    if (!bill) {
+      return res.status(404).json({ message: 'Bill not found' });
+    }
+    if (!bill.merchantTxnNo) {
+      return res.status(400).json({ message: 'No JioOnePay transaction initiated for this bill.' });
+    }
+
+    const status = await jioonepay.checkTransactionStatus({
+      merchantTxnNo: bill.merchantTxnNo,
+      originalTxnNo: bill.merchantTxnNo,
+      amount: bill.amount,
+    });
+
+    res.json(status);
+  } catch (error) {
+    console.error('Failed to check JioOnePay status:', error);
+    res.status(500).json({ message: error.message || 'Error checking JioOnePay status' });
   }
 };
 

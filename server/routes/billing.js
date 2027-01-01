@@ -4,9 +4,14 @@ const { protect, authorize } = require('../middleware/auth');
 const {
   generateBills, getAllBills, getMyBills,
   payBill, getBillingStats, sendReminder, markOverdue,
-  getPaymentConfig, createRazorpayOrder, verifyRazorpayPayment,
+  getPaymentConfig, createJioOnePayOrder, verifyJioOnePayPayment,
+  handleJioOnePayCallback, checkJioOnePayStatus,
   createCustomBill, validateUPIVpa, validateCardDetails,
 } = require('../controllers/billingController');
+
+// Public JioOnePay returnURL callback (browser redirect / webhook)
+router.post('/jioonepay/callback', handleJioOnePayCallback);
+router.get('/jioonepay/callback', handleJioOnePayCallback);
 
 // Payment gateway config & service validators
 router.get('/payment-config', protect, getPaymentConfig);
@@ -15,8 +20,9 @@ router.post('/validate-card', protect, validateCardDetails);
 
 // Resident routes
 router.get('/my-bills', protect, authorize('resident'), getMyBills);
-router.post('/:id/create-razorpay-order', protect, authorize('resident'), createRazorpayOrder);
-router.post('/:id/verify-payment', protect, authorize('resident'), verifyRazorpayPayment);
+router.post('/:id/create-jioonepay-order', protect, authorize('resident'), createJioOnePayOrder);
+router.post('/:id/verify-payment', protect, authorize('resident'), verifyJioOnePayPayment);
+router.get('/:id/jioonepay-status', protect, authorize('resident', 'admin'), checkJioOnePayStatus);
 router.post('/:id/pay', protect, authorize('resident'), payBill);
 
 // Admin routes

@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { protect, authorize } = require('../middleware/auth');
 const upload = require('../middleware/upload');
+const { publicGoogleConfig } = require('../config/googleOAuth');
 const {
   register, login, getMe, updateProfile, uploadAvatar, selectFlat,
   getPendingUsers, verifyUser, getAllUsers,
@@ -12,6 +13,13 @@ const {
 } = require('../controllers/authController');
 
 // Public routes
+router.get('/oauth/google-config', (req, res) => {
+  const config = publicGoogleConfig();
+  if (!config.clientId) {
+    return res.status(503).json({ message: 'Google Sign-In is not configured.' });
+  }
+  res.json(config);
+});
 router.post('/register', register);
 router.post('/login', login);
 router.post('/oauth/login', oauthLogin);

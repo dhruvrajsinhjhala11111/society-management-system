@@ -1,5 +1,6 @@
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { API_ORIGIN } from '../config';
 import societyLogo from '../assets/logo.png';
 import {
   HiOutlineHome, HiOutlineBuildingOffice2, HiOutlineUsers,
@@ -139,7 +140,7 @@ const Sidebar = () => {
           <div className="user-avatar" style={{ overflow: 'hidden' }}>
             {user?.avatar ? (
               <img
-                src={user.avatar.startsWith('http') || user.avatar.startsWith('data:') ? user.avatar : `http://localhost:5000${user.avatar}`}
+                src={user.avatar.startsWith('http') || user.avatar.startsWith('data:') ? user.avatar : `${API_ORIGIN}${user.avatar}`}
                 alt={user?.name || 'User'}
                 style={{ width: '100%', height: '100%', objectFit: 'cover' }}
               />

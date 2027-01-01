@@ -4,6 +4,7 @@ import { HiOutlineBell, HiOutlineBars3, HiOutlineUser } from 'react-icons/hi2';
 import { useSocket } from '../context/SocketContext';
 import { useAuth } from '../context/AuthContext';
 import { notificationAPI } from '../services/api';
+import { API_ORIGIN } from '../config';
 
 const Navbar = ({ title, subtitle }) => {
   const { user } = useAuth();
@@ -128,7 +129,7 @@ const Navbar = ({ title, subtitle }) => {
             }}>
               {user?.avatar ? (
                 <img
-                  src={user.avatar.startsWith('http') || user.avatar.startsWith('data:') ? user.avatar : `http://localhost:5000${user.avatar}`}
+                  src={user.avatar.startsWith('http') || user.avatar.startsWith('data:') ? user.avatar : `${API_ORIGIN}${user.avatar}`}
                   alt={user?.name || 'User'}
                   style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                 />

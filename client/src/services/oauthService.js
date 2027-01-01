@@ -1,8 +1,26 @@
 import { PublicClientApplication } from '@azure/msal-browser';
+import { authAPI } from './api';
+
+const GOOGLE_CLIENT_ID_FROM_FILE =
+  '1054710917295-g635fudfj4e2m5ib87uenqba05i6goq8.apps.googleusercontent.com';
 
 export const GOOGLE_CLIENT_ID =
-  import.meta.env.VITE_GOOGLE_CLIENT_ID ||
-  '33382835375-k7t3fojdcmetaukiqaodainjbvl1abju.apps.googleusercontent.com';
+  import.meta.env.VITE_GOOGLE_CLIENT_ID || GOOGLE_CLIENT_ID_FROM_FILE;
+
+let googleConfigPromise = null;
+
+export const getGoogleClientId = async () => {
+  if (import.meta.env.VITE_GOOGLE_CLIENT_ID) {
+    return import.meta.env.VITE_GOOGLE_CLIENT_ID;
+  }
+  if (!googleConfigPromise) {
+    googleConfigPromise = authAPI
+      .getGoogleConfig()
+      .then((res) => res.data?.clientId || GOOGLE_CLIENT_ID)
+      .catch(() => GOOGLE_CLIENT_ID);
+  }
+  return googleConfigPromise;
+};
 
 export const MICROSOFT_CLIENT_ID =
   import.meta.env.VITE_MICROSOFT_CLIENT_ID ||
@@ -37,10 +55,15 @@ export const loginWithGoogle = async () => {
     throw new Error('Google Sign-In SDK is not initialized');
   }
 
+  const clientId = await getGoogleClientId();
+  if (!clientId) {
+    throw new Error('Google Sign-In client ID is not configured');
+  }
+
   return new Promise((resolve, reject) => {
     try {
       const client = window.google.accounts.oauth2.initTokenClient({
-        client_id: GOOGLE_CLIENT_ID,
+        client_id: clientId,
         scope: 'openid email profile',
         callback: async (response) => {
           if (response.error) {

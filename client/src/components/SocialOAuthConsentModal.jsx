@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { GOOGLE_CLIENT_ID } from '../services/oauthService';
 import societyLogo from '../assets/logo.png';
 import { FcGoogle } from 'react-icons/fc';
 import { BsMicrosoft } from 'react-icons/bs';
@@ -66,9 +67,9 @@ const SocialOAuthConsentModal = ({
   const getBrowserUrl = () => {
     switch (provider) {
       case 'google':
-        return 'https://accounts.google.com/o/oauth2/v2/auth?client_id=33382835375-k7t3fojdcmetaukiqaodainjbvl1abju.apps.googleusercontent.com&scope=openid%20profile%20email&redirect_uri=http%3A%2F%2Flocalhost%3A5173';
+        return `https://accounts.google.com/o/oauth2/v2/auth?client_id=${encodeURIComponent(GOOGLE_CLIENT_ID)}&scope=openid%20profile%20email&redirect_uri=${encodeURIComponent(window.location.origin)}`;
       case 'microsoft':
-        return 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=bbc9a686-dc4b-474e-9b09-90233a0b674f&scope=User.Read%20email&redirect_uri=http%3A%2F%2Flocalhost%3A5173';
+        return `https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=bbc9a686-dc4b-474e-9b09-90233a0b674f&scope=User.Read%20email&redirect_uri=${encodeURIComponent(window.location.origin)}`;
       default:
         return 'https://accounts.google.com/o/oauth2/auth';
     }
@@ -85,7 +86,7 @@ const SocialOAuthConsentModal = ({
       buttonHover: '#1557b0',
       buttonText: '#ffffff',
       icon: <FcGoogle style={{ fontSize: '1.4rem' }} />,
-      orgScope: 'Dwarkesh Ratna CHS (Google Project: societymanagementsystem-515306)',
+      orgScope: 'Dwarkesh Ratna CHS (Google Project: societymanagementsystem-512504)',
       scopes: [
         { title: 'See your primary Google Account email address', desc: 'Confirm your registered society identity' },
         { title: 'See your personal info', desc: 'View full name and profile picture' },
@@ -539,7 +540,7 @@ const SocialOAuthConsentModal = ({
             marginBottom: 22,
           }}>
             Dwarkesh Ratna CHS will securely verify your account identity. No unauthorized administrative changes will be made to your account.
-            Authorizing will redirect your session to <code>http://localhost:5173</code>.
+            Authorizing will redirect your session to <code>{window.location.origin}/login</code>.
           </div>
 
           {/* Actions */}

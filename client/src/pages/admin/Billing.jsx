@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import Navbar from '../../components/Navbar';
 import { billingAPI, propertyAPI } from '../../services/api';
 import societyLogo from '../../assets/logo.png';
-import { SiRazorpay } from 'react-icons/si';
+import JioOnePayIcon from '../../components/JioOnePayIcon';
 import {
   HiOutlinePrinter, HiOutlineCheckCircle,
   HiOutlinePlus, HiOutlineSparkles,
@@ -160,12 +160,12 @@ const AdminBilling = () => {
 
   return (
     <>
-      <Navbar title="Billing & Accounts" subtitle="Dwarkesh Ratna Society Accounts & Razorpay Transactions" />
+      <Navbar title="Billing & Accounts" subtitle="Dwarkesh Ratna Society Accounts & JioOnePay Transactions" />
       <div className="page-wrapper">
         <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 14 }}>
           <div>
             <h2>Billing & Payments Management</h2>
-            <p>Generate bills for any month, create multiple invoices, and manage Razorpay settlements</p>
+            <p>Generate bills for any month, create multiple invoices, and manage JioOnePay settlements</p>
           </div>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             <button className="btn btn-outline" onClick={handleMarkOverdue}>
@@ -291,10 +291,10 @@ const AdminBilling = () => {
                             alignItems: 'center',
                             gap: 4,
                             fontSize: '0.68rem',
-                            color: '#0284c7',
+                            color: '#0a2885',
                             fontWeight: 600,
                           }}>
-                            <SiRazorpay size={12} /> Razorpay
+                            <JioOnePayIcon size={14} color="#0a2885" bg="#ffffff" /> JioOnePay
                           </span>
                         )}
                       </div>
@@ -628,8 +628,8 @@ const AdminBilling = () => {
               </div>
               <div>
                 <span style={{ color: '#64748b', display: 'block', fontSize: '0.72rem' }}>Payment Gateway</span>
-                <span style={{ fontFamily: 'monospace', color: '#0284c7' }}>
-                  {selectedReceipt.paymentId || 'RAZORPAY_GATEWAY'}
+                <span style={{ fontFamily: 'monospace', color: '#0a2885' }}>
+                  {selectedReceipt.paymentId || 'JIOONEPAY_GATEWAY'}
                 </span>
               </div>
             </div>
@@ -664,7 +664,7 @@ const AdminBilling = () => {
                 )}
                 <tr style={{ borderTop: '2px solid #0f172a', fontWeight: 800 }}>
                   <td colSpan={2} style={{ padding: '10px 0', fontSize: '0.95rem' }}>
-                    Total Received (via Razorpay):
+                    Total Received (via JioOnePay):
                   </td>
                   <td style={{ padding: '10px 0', textAlign: 'right', fontSize: '1.15rem', color: '#0f766e' }}>
                     ₹{selectedReceipt.amount?.toLocaleString()}

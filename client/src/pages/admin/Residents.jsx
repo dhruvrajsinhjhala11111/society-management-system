@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import Navbar from '../../components/Navbar';
 import { authAPI, propertyAPI } from '../../services/api';
+import { API_ORIGIN } from '../../config';
 import societyLogo from '../../assets/logo.png';
 import {
   HiOutlineUser, HiOutlineEnvelope, HiOutlinePhone,
@@ -10,8 +11,6 @@ import {
   HiOutlineCamera, HiOutlineShieldCheck, HiOutlineWrenchScrewdriver,
   HiOutlineSparkles,
 } from 'react-icons/hi2';
-
-const API_STATIC_URL = 'http://localhost:5000';
 
 const Residents = () => {
   const [users, setUsers] = useState([]);
@@ -258,7 +257,7 @@ const Residents = () => {
 
   const renderAvatar = (u, size = 36) => {
     if (u?.avatar) {
-      const src = u.avatar.startsWith('http') || u.avatar.startsWith('data:') ? u.avatar : `${API_STATIC_URL}${u.avatar}`;
+      const src = u.avatar.startsWith('http') || u.avatar.startsWith('data:') ? u.avatar : `${API_ORIGIN}${u.avatar}`;
       return (
         <img
           src={src}

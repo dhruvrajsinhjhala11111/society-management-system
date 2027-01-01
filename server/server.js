@@ -9,17 +9,27 @@ const socketHandler = require('./socket');
 const cron = require('node-cron');
 const { generateMonthlyBills, markOverdueBills } = require('./utils/billingCalculator');
 
-// Load env variables
+// Load env variables, then Google OAuth credentials from the client secret file
 dotenv.config();
+const { googleOAuth } = require('./config/googleOAuth');
 
 // Remove sync connectDB and use async startServer below
 const app = express();
 const server = http.createServer(app);
 
 // Socket.io setup
+const liveAppOrigin = (process.env.CLIENT_URL || 'https://society-management-system-jade.vercel.app').replace(/\/+$/, '');
+const allowedOrigins = [...new Set([
+  'http://localhost:5173',
+  'http://localhost:3000',
+  liveAppOrigin,
+  ...(googleOAuth.javascriptOrigins || []),
+  ...(googleOAuth.redirectUris || []),
+])];
+
 const io = new Server(server, {
   cors: {
-    origin: ['http://localhost:5173', 'http://localhost:3000'],
+    origin: allowedOrigins,
     methods: ['GET', 'POST', 'PUT', 'DELETE'],
   },
 });
@@ -32,7 +42,7 @@ socketHandler(io);
 
 // Middleware
 app.use(cors({
-  origin: ['http://localhost:5173', 'http://localhost:3000'],
+  origin: allowedOrigins,
   credentials: true,
 }));
 app.use(express.json({ limit: '20mb' }));
@@ -315,6 +325,11 @@ const startServer = async () => {
       console.log(`🚀 Server running on port ${PORT}`);
       console.log(`📡 API: http://localhost:${PORT}/api`);
       console.log(`🔌 WebSocket ready`);
+      if (googleOAuth.configured) {
+        console.log(`🔑 Google Sign-In loaded (project ${googleOAuth.projectId})`);
+      } else {
+        console.warn('⚠️  Google client secret file was not found. Google Sign-In is not configured.');
+      }
     });
   } catch (err) {
     console.error('❌ Failed to start server:', err);

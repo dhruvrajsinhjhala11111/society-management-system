@@ -1,6 +1,5 @@
 import axios from 'axios';
-
-const API_BASE = 'http://localhost:5000/api';
+import { API_BASE } from '../config';
 
 const api = axios.create({
   baseURL: API_BASE,
@@ -45,6 +44,7 @@ export const authAPI = {
   getEmailLogs: () => api.get('/auth/email-logs'),
   forgotPassword: (email) => api.post('/auth/forgot-password', { email }),
   resetPassword: (data) => api.post('/auth/reset-password', data),
+  getGoogleConfig: () => api.get('/auth/oauth/google-config'),
   oauthLogin: (data) => api.post('/auth/oauth/login', data),
   bindOAuth: (data) => api.post('/auth/oauth/bind', data),
   unbindOAuth: (provider) => api.delete(`/auth/oauth/unbind/${provider}`),
@@ -85,8 +85,9 @@ export const billingAPI = {
   getPaymentConfig: () => api.get('/billing/payment-config'),
   validateUPI: (data) => api.post('/billing/validate-upi', data),
   validateCard: (data) => api.post('/billing/validate-card', data),
-  createRazorpayOrder: (id) => api.post(`/billing/${id}/create-razorpay-order`),
+  createJioOnePayOrder: (id) => api.post(`/billing/${id}/create-jioonepay-order`),
   verifyPayment: (id, data) => api.post(`/billing/${id}/verify-payment`, data),
+  checkJioOnePayStatus: (id) => api.get(`/billing/${id}/jioonepay-status`),
   pay: (id, data) => api.post(`/billing/${id}/pay`, data),
   getStats: (params) => api.get('/billing/stats', { params }),
   sendReminder: (id) => api.post(`/billing/${id}/remind`),

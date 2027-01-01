@@ -2,6 +2,7 @@ import { useState, useRef } from 'react';
 import Navbar from '../components/Navbar';
 import { useAuth } from '../context/AuthContext';
 import { authAPI } from '../services/api';
+import { API_ORIGIN } from '../config';
 import societyLogo from '../assets/logo.png';
 import { FcGoogle } from 'react-icons/fc';
 import { BsMicrosoft } from 'react-icons/bs';
@@ -13,8 +14,6 @@ import {
   HiOutlineShieldCheck, HiOutlineTrash, HiOutlineSparkles,
   HiOutlineEye, HiOutlineEyeSlash, HiOutlineLink,
 } from 'react-icons/hi2';
-
-const API_STATIC_URL = 'http://localhost:5000';
 
 const Profile = () => {
   const { user, updateUser } = useAuth();
@@ -53,7 +52,7 @@ const Profile = () => {
       if (user.avatar.startsWith('http') || user.avatar.startsWith('data:')) {
         return user.avatar;
       }
-      return `${API_STATIC_URL}${user.avatar}`;
+      return `${API_ORIGIN}${user.avatar}`;
     }
     return null;
   };

@@ -3,3 +3,7 @@ node_modules/
 dist/ 
 build/
 client_secret*.json 
+node_modules/
+.env
+*.log
+autopush.bat

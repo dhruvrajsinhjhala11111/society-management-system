@@ -49,6 +49,18 @@ const billSchema = new mongoose.Schema({
     type: String,
     default: '',
   },
+  merchantTxnNo: {
+    type: String,
+    default: '',
+  },
+  tranCtx: {
+    type: String,
+    default: '',
+  },
+  paymentGateway: {
+    type: String,
+    default: 'jioonepay',
+  },
   paymentMethod: {
     type: String,
     default: '',

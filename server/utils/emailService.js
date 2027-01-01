@@ -2,6 +2,9 @@ const nodemailer = require('nodemailer');
 const fs = require('fs');
 const path = require('path');
 
+const clientUrl = (process.env.CLIENT_URL || 'https://society-management-system-jade.vercel.app').replace(/\/+$/, '');
+const loginUrl = `${clientUrl}/login`;
+
 // Maintain recent sent email audit logs
 const emailAuditLog = [];
 
@@ -257,7 +260,7 @@ const generateRegistrationConfirmationHTML = (user) => {
           </ul>
         </div>
 
-        <a href="http://localhost:5173/login" class="cta-button">Go to Society Portal</a>
+        <a href="${loginUrl}" class="cta-button">Go to Society Portal</a>
 
         <div class="security-note">
           <strong>Security Notice:</strong> If you did not register for the Dwarkesh Ratna CHS portal, please disregard this email or report to the society management office immediately.
@@ -306,7 +309,7 @@ Your Account Details:
 - Role: ${user.role || 'Resident'}
 - Date: ${new Date().toLocaleString('en-IN')}
 
-You can now log in at http://localhost:5173/login to access your society portal, pay bills, generate visitor passes, and book amenities.
+You can now log in at ${loginUrl} to access your society portal, pay bills, generate visitor passes, and book amenities.
 
 If you did not register for this account, please contact the society management office immediately.
 

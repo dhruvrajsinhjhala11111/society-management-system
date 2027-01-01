@@ -1,5 +1,7 @@
 import { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import Navbar from '../../components/Navbar';
+import JioOnePayIcon from '../../components/JioOnePayIcon';
 import { billingAPI } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import societyLogo from '../../assets/logo.png';
@@ -10,21 +12,6 @@ import {
   HiOutlineShieldCheck, HiOutlineSparkles,
   HiOutlineCheckBadge, HiOutlineExclamationCircle,
 } from 'react-icons/hi2';
-import { SiRazorpay } from 'react-icons/si';
-
-const loadRazorpayScript = () => {
-  return new Promise((resolve) => {
-    if (window.Razorpay) {
-      resolve(true);
-      return;
-    }
-    const script = document.createElement('script');
-    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-    script.onload = () => resolve(true);
-    script.onerror = () => resolve(false);
-    document.body.appendChild(script);
-  });
-};
 
 // Client-side Luhn checksum algorithm
 const checkLuhn = (numStr) => {
@@ -56,8 +43,10 @@ const getCardNetwork = (numStr) => {
 
 const ResidentBills = () => {
   const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [bills, setBills] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [callbackBanner, setCallbackBanner] = useState(null);
 
   // Payment states
   const [payingBill, setPayingBill] = useState(null);
@@ -97,6 +86,29 @@ const ResidentBills = () => {
   useEffect(() => {
     loadBills();
   }, []);
+
+  // Handle redirect callback from JioOnePay hosted checkout
+  useEffect(() => {
+    const paymentStatus = searchParams.get('payment');
+    if (paymentStatus === 'success') {
+      const receipt = searchParams.get('receipt');
+      setCallbackBanner({
+        type: 'success',
+        message: receipt
+          ? `Payment confirmed via JioOnePay! Receipt: ${receipt}`
+          : 'Payment confirmed via JioOnePay!',
+      });
+      loadBills();
+      setSearchParams({}, { replace: true });
+    } else if (paymentStatus === 'failed') {
+      const reason = searchParams.get('reason') || 'Transaction could not be completed.';
+      setCallbackBanner({
+        type: 'error',
+        message: `JioOnePay payment failed: ${reason}`,
+      });
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
 
   const loadBills = async () => {
     try {
@@ -142,76 +154,32 @@ const ResidentBills = () => {
     setCardError('');
   };
 
-  // Initiate Razorpay checkout
+  // Initiate JioOnePay checkout
   const handleInitiatePayment = async (bill) => {
     setPayingBill(bill);
     setIsProcessing(true);
     setBankOtpStep(false);
     setUpiError('');
     setCardError('');
+    setCallbackBanner(null);
 
     try {
-      const res = await billingAPI.createRazorpayOrder(bill._id);
+      const res = await billingAPI.createJioOnePayOrder(bill._id);
       const order = res.data;
       setOrderData(order);
 
-      const scriptLoaded = await loadRazorpayScript();
-
-      // Check if non-placeholder live/test keys are present
-      const hasRealKey = order.keyId &&
-        !order.keyId.includes('placeholder') &&
-        !order.isSimulated;
-
-      if (scriptLoaded && window.Razorpay && hasRealKey) {
-        const options = {
-          key: order.keyId,
-          amount: order.amount,
-          currency: order.currency || 'INR',
-          name: 'Dwarkesh Ratna CHS',
-          description: `Maintenance Bill - ${bill.month}`,
-          image: '/logo.png',
-          order_id: order.orderId,
-          prefill: {
-            name: user?.name || 'Resident',
-            email: user?.email || '',
-            contact: user?.phone || '',
-          },
-          notes: {
-            billId: bill._id,
-            flat: bill.propertyId ? `${bill.propertyId.block}-${bill.propertyId.flatNumber}` : '',
-          },
-          theme: {
-            color: '#0f766e',
-          },
-          handler: async function (response) {
-            await finalizePayment({
-              razorpay_order_id: response.razorpay_order_id,
-              razorpay_payment_id: response.razorpay_payment_id,
-              razorpay_signature: response.razorpay_signature,
-              paymentMethod: 'razorpay',
-            }, bill);
-          },
-          modal: {
-            ondismiss: function () {
-              setIsProcessing(false);
-            },
-          },
-        };
-
-        const rzp = new window.Razorpay(options);
-        rzp.on('payment.failed', function (resp) {
-          alert(`Payment failed: ${resp.error.description}`);
-          setIsProcessing(false);
-        });
-        rzp.open();
-        setIsProcessing(false);
-      } else {
-        setShowGatewayModal(true);
-        setIsProcessing(false);
+      // When real JioOnePay UAT/Production credentials are active, redirect to hosted checkout
+      if (!order.isSimulated && order.checkoutUrl) {
+        window.location.href = order.checkoutUrl;
+        return;
       }
+
+      // Otherwise open interactive JioOnePay sandbox checkout modal
+      setShowGatewayModal(true);
+      setIsProcessing(false);
     } catch (err) {
-      console.error('Failed to initialize Razorpay order:', err);
-      alert(err.response?.data?.message || 'Could not initiate payment. Please try again.');
+      console.error('Failed to initialize JioOnePay sale:', err);
+      alert(err.response?.data?.message || 'Could not initiate JioOnePay payment. Please try again.');
       setIsProcessing(false);
     }
   };
@@ -225,8 +193,9 @@ const ResidentBills = () => {
         receiptNumber: `DR-REC-${Date.now().toString().slice(-6)}`,
         invoiceNumber: bill.invoiceNumber || `INV-${bill.month}`,
         amount: bill.amount,
-        paymentId: payload.razorpay_payment_id,
-        paymentMethod: payload.paymentMethod || 'razorpay',
+        paymentId: payload.txnID || payload.paymentID,
+        merchantTxnNo: payload.merchantTxnNo,
+        paymentMethod: payload.paymentMethod || 'jioonepay',
         paidAt: new Date().toISOString(),
         month: bill.month,
         breakdown: bill.breakdown,
@@ -262,14 +231,16 @@ const ResidentBills = () => {
       // Validate UPI VPA
       try {
         const vpaRes = await billingAPI.validateUPI({ vpa: upiId });
-        const simulatedPaymentId = `pay_upi_${Date.now().toString(36)}${Math.random().toString(36).substring(2, 6)}`;
-        const simulatedSignature = `sig_${Date.now().toString(36)}${Math.random().toString(36).substring(2, 6)}`;
+        const simulatedTxnId = `JOP_UPI_${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+        const simulatedHash = `hash_${Date.now().toString(36)}${Math.random().toString(36).substring(2, 8)}`;
 
         finalizePayment({
-          razorpay_order_id: orderData.orderId,
-          razorpay_payment_id: simulatedPaymentId,
-          razorpay_signature: simulatedSignature,
-          paymentMethod: 'razorpay_upi',
+          merchantTxnNo: orderData.merchantTxnNo,
+          txnID: simulatedTxnId,
+          paymentID: simulatedTxnId,
+          secureHash: simulatedHash,
+          responseCode: '0000',
+          paymentMethod: 'jioonepay_upi',
           upiVpa: vpaRes.data.vpa,
           bankName: vpaRes.data.bank,
           bankReference: `UPI_RR_${Date.now().toString().slice(-8)}`,
@@ -287,14 +258,16 @@ const ResidentBills = () => {
           name: cardName,
         });
 
-        const simulatedPaymentId = `pay_card_${Date.now().toString(36)}${Math.random().toString(36).substring(2, 6)}`;
-        const simulatedSignature = `sig_${Date.now().toString(36)}${Math.random().toString(36).substring(2, 6)}`;
+        const simulatedTxnId = `JOP_CRD_${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+        const simulatedHash = `hash_${Date.now().toString(36)}${Math.random().toString(36).substring(2, 8)}`;
 
         finalizePayment({
-          razorpay_order_id: orderData.orderId,
-          razorpay_payment_id: simulatedPaymentId,
-          razorpay_signature: simulatedSignature,
-          paymentMethod: 'razorpay_card',
+          merchantTxnNo: orderData.merchantTxnNo,
+          txnID: simulatedTxnId,
+          paymentID: simulatedTxnId,
+          secureHash: simulatedHash,
+          responseCode: '0000',
+          paymentMethod: 'jioonepay_card',
           cardDetails: {
             number: cardNumber,
             expiry: cardExpiry,
@@ -320,27 +293,31 @@ const ResidentBills = () => {
         return;
       }
 
-      const simulatedPaymentId = `pay_nb_${Date.now().toString(36)}${Math.random().toString(36).substring(2, 6)}`;
-      const simulatedSignature = `sig_${Date.now().toString(36)}${Math.random().toString(36).substring(2, 6)}`;
+      const simulatedTxnId = `JOP_NB_${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+      const simulatedHash = `hash_${Date.now().toString(36)}${Math.random().toString(36).substring(2, 8)}`;
 
       finalizePayment({
-        razorpay_order_id: orderData.orderId,
-        razorpay_payment_id: simulatedPaymentId,
-        razorpay_signature: simulatedSignature,
-        paymentMethod: 'razorpay_netbanking',
+        merchantTxnNo: orderData.merchantTxnNo,
+        txnID: simulatedTxnId,
+        paymentID: simulatedTxnId,
+        secureHash: simulatedHash,
+        responseCode: '0000',
+        paymentMethod: 'jioonepay_netbanking',
         bankName: selectedBank,
         bankReference: `${selectedBank.replace(/\s+/g, '').toUpperCase()}_TXN_${Date.now().toString().slice(-6)}`,
       });
     } else {
       // Instant Developer Sandbox
-      const simulatedPaymentId = `pay_sim_${Date.now().toString(36)}${Math.random().toString(36).substring(2, 6)}`;
-      const simulatedSignature = `sig_${Date.now().toString(36)}${Math.random().toString(36).substring(2, 6)}`;
+      const simulatedTxnId = `JOP_SIM_${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+      const simulatedHash = `hash_${Date.now().toString(36)}${Math.random().toString(36).substring(2, 8)}`;
 
       finalizePayment({
-        razorpay_order_id: orderData.orderId,
-        razorpay_payment_id: simulatedPaymentId,
-        razorpay_signature: simulatedSignature,
-        paymentMethod: 'razorpay_instant',
+        merchantTxnNo: orderData.merchantTxnNo,
+        txnID: simulatedTxnId,
+        paymentID: simulatedTxnId,
+        secureHash: simulatedHash,
+        responseCode: '0000',
+        paymentMethod: 'jioonepay_instant',
         bankName: 'NPCI Fast Settlement',
       });
     }
@@ -352,7 +329,8 @@ const ResidentBills = () => {
       invoiceNumber: bill.invoiceNumber || `INV-${bill.month}`,
       amount: bill.amount,
       paymentId: bill.paymentId || 'PAY_ONLINE_RECORDED',
-      paymentMethod: bill.paymentMethod || 'Razorpay Gateway',
+      merchantTxnNo: bill.merchantTxnNo || '',
+      paymentMethod: bill.paymentMethod || 'JioOnePay Gateway',
       upiVpa: bill.upiVpa || '',
       bankName: bill.bankName || '',
       bankReference: bill.bankReference || '',
@@ -376,12 +354,37 @@ const ResidentBills = () => {
 
   return (
     <div className="page-wrapper">
-      <Navbar title="My Maintenance Bills" subtitle="View and pay monthly society dues via verified Razorpay gateway" />
+      <Navbar title="My Maintenance Bills" subtitle="View and pay monthly society dues via verified JioOnePay gateway" />
+
+      {callbackBanner && (
+        <div style={{
+          padding: '12px 16px',
+          borderRadius: 'var(--radius-md)',
+          marginBottom: 16,
+          background: callbackBanner.type === 'success' ? 'rgba(16, 185, 129, 0.12)' : 'rgba(239, 68, 68, 0.12)',
+          border: `1px solid ${callbackBanner.type === 'success' ? 'rgba(16, 185, 129, 0.3)' : 'rgba(239, 68, 68, 0.3)'}`,
+          color: callbackBanner.type === 'success' ? 'var(--accent-400)' : 'var(--danger-400)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          fontSize: '0.85rem',
+          fontWeight: 600,
+        }}>
+          <span>{callbackBanner.message}</span>
+          <button
+            type="button"
+            onClick={() => setCallbackBanner(null)}
+            style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', fontSize: '1rem' }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       {/* Gateway Banner */}
       <div style={{
-        background: 'linear-gradient(135deg, rgba(15, 118, 110, 0.15) 0%, rgba(99, 102, 241, 0.12) 100%)',
-        border: '1px solid rgba(15, 118, 110, 0.3)',
+        background: 'linear-gradient(135deg, rgba(10, 40, 133, 0.15) 0%, rgba(29, 78, 216, 0.12) 100%)',
+        border: '1px solid rgba(29, 78, 216, 0.3)',
         borderRadius: 'var(--radius-lg)',
         padding: '14px 20px',
         marginBottom: 20,
@@ -394,24 +397,24 @@ const ResidentBills = () => {
         <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
           <div style={{
             background: '#ffffff',
-            padding: '6px 10px',
+            padding: '6px 12px',
             borderRadius: 'var(--radius-md)',
             display: 'flex',
             alignItems: 'center',
-            gap: 6,
-            color: '#0284c7',
+            gap: 8,
+            color: '#0a2885',
             fontWeight: 800,
             fontSize: '1rem',
           }}>
-            <SiRazorpay size={22} style={{ color: '#0284c7' }} />
-            <span style={{ letterSpacing: '-0.02em', color: '#0f172a' }}>Razorpay</span>
+            <JioOnePayIcon size={24} color="#0a2885" bg="#ffffff" />
+            <span style={{ letterSpacing: '-0.02em', color: '#0a2885' }}>JioOnePay</span>
           </div>
           <div>
             <div style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--text-primary)' }}>
-              NPCI & Bank Gateway Services Verified
+              Jio Payment Solutions & NPCI Gateway Verified
             </div>
             <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-              Validated UPI PSPs (GPay, PhonePe, Paytm, BHIM), RuPay/Visa Luhn Verification & Bank 2FA NetBanking
+              Validated UPI PSPs (JioPay, GPay, PhonePe, Paytm, BHIM), RuPay/Visa Luhn Verification & Bank 2FA NetBanking
             </div>
           </div>
         </div>
@@ -462,7 +465,7 @@ const ResidentBills = () => {
           <div className="stat-info">
             <h3>Payment Mode</h3>
             <div className="stat-value" style={{ fontSize: '1.25rem', color: 'var(--primary-300)' }}>
-              Razorpay Gateway
+              JioOnePay Gateway
             </div>
             <div className="stat-change">Direct Bank Settlement</div>
           </div>
@@ -546,13 +549,13 @@ const ResidentBills = () => {
                             display: 'inline-flex',
                             alignItems: 'center',
                             gap: 6,
-                            background: '#0284c7',
-                            borderColor: '#0284c7',
+                            background: '#0a2885',
+                            borderColor: '#0a2885',
                           }}
                           disabled={isProcessing}
                           onClick={() => handleInitiatePayment(bill)}
                         >
-                          <SiRazorpay size={14} /> Pay Now
+                          <JioOnePayIcon size={16} color="#0a2885" bg="#ffffff" /> Pay Now
                         </button>
                       ) : (
                         <button
@@ -572,13 +575,13 @@ const ResidentBills = () => {
         </div>
       </div>
 
-      {/* Razorpay Interactive Checkout Modal with Verified UPI & Bank Services */}
+      {/* JioOnePay Interactive Checkout Modal with Verified UPI & Bank Services */}
       {showGatewayModal && payingBill && orderData && (
         <div className="modal-overlay no-print" onClick={() => !isProcessing && setShowGatewayModal(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 500, padding: 0, overflow: 'hidden' }}>
-            {/* Razorpay Header */}
+            {/* JioOnePay Header */}
             <div style={{
-              background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
+              background: 'linear-gradient(135deg, #0a2885 0%, #1d4ed8 100%)',
               padding: '20px',
               color: '#ffffff',
               display: 'flex',
@@ -587,8 +590,8 @@ const ResidentBills = () => {
             }}>
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-                  <SiRazorpay size={24} />
-                  <span style={{ fontWeight: 800, fontSize: '1.1rem', letterSpacing: '-0.02em' }}>Razorpay</span>
+                  <JioOnePayIcon size={26} color="#0a2885" bg="#ffffff" />
+                  <span style={{ fontWeight: 800, fontSize: '1.1rem', letterSpacing: '-0.02em' }}>JioOnePay</span>
                   <span style={{
                     fontSize: '0.65rem',
                     background: 'rgba(255,255,255,0.2)',
@@ -604,7 +607,7 @@ const ResidentBills = () => {
                   Dwarkesh Ratna Co-op Housing Society
                 </div>
                 <div style={{ fontSize: '0.75rem', opacity: 0.75 }}>
-                  {payingBill.title || 'Bill'} for {payingBill.month} • Order #{orderData.orderId?.slice(-8)}
+                  {payingBill.title || 'Bill'} for {payingBill.month} • Txn #{orderData.merchantTxnNo?.slice(-8)}
                 </div>
               </div>
               <div style={{ textAlign: 'right' }}>
@@ -985,7 +988,7 @@ const ResidentBills = () => {
                       <HiOutlineSparkles /> Instant Developer Sandbox
                     </div>
                     <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: 0 }}>
-                      Click <strong>"Authorize Payment"</strong> below to execute an authenticated Razorpay transaction handshake, issue an official society receipt, and record verified bank references.
+                      Click <strong>"Authorize Payment"</strong> below to execute an authenticated JioOnePay transaction handshake, issue an official society receipt, and record verified bank references.
                     </p>
                   </div>
                 )}
@@ -1012,8 +1015,8 @@ const ResidentBills = () => {
                     type="submit"
                     className="btn btn-primary btn-md"
                     style={{
-                      background: '#0284c7',
-                      borderColor: '#0284c7',
+                      background: '#0a2885',
+                      borderColor: '#0a2885',
                       display: 'flex',
                       alignItems: 'center',
                       gap: 8,
@@ -1021,7 +1024,7 @@ const ResidentBills = () => {
                     }}
                     disabled={isProcessing}
                   >
-                    <SiRazorpay size={16} />
+                    <JioOnePayIcon size={18} color="#0a2885" bg="#ffffff" />
                     {isProcessing ? 'Verifying with Bank...' :
                       paymentTab === 'netbanking' && !bankOtpStep
                         ? `Continue with ${selectedBank}`
@@ -1121,8 +1124,8 @@ const ResidentBills = () => {
               </div>
               <div>
                 <span style={{ color: '#64748b', display: 'block', fontSize: '0.72rem' }}>Payment Gateway ID</span>
-                <span style={{ fontFamily: 'monospace', color: '#0284c7' }}>
-                  {receiptData.paymentId || 'RAZORPAY_OFFICIAL'}
+                <span style={{ fontFamily: 'monospace', color: '#0a2885' }}>
+                  {receiptData.paymentId || 'JIOONEPAY_OFFICIAL'}
                 </span>
               </div>
 
@@ -1193,7 +1196,7 @@ const ResidentBills = () => {
                 )}
                 <tr style={{ borderTop: '2px solid #0f172a', fontWeight: 800 }}>
                   <td colSpan={2} style={{ padding: '10px 0', fontSize: '0.95rem' }}>
-                    Total Amount Paid (via Razorpay):
+                    Total Amount Paid (via JioOnePay):
                   </td>
                   <td style={{ padding: '10px 0', textAlign: 'right', fontSize: '1.15rem', color: '#0f766e' }}>
                     ₹{receiptData.amount?.toLocaleString()}
