@@ -70,7 +70,7 @@
 		"homePageUrl": null,
 		"logoutUrl": null,
 		"redirectUris": [
-			"http://localhost:5173"
+			"https://society-management-system-jade.vercel.app/login"
 		],
 		"implicitGrantSettings": {
 			"enableAccessTokenIssuance": false,
@@ -78,7 +78,7 @@
 		},
 		"redirectUriSettings": [
 			{
-				"uri": "http://localhost:5173",
+				"uri": "https://society-management-system-jade.vercel.app/login",
 				"index": null
 			}
 		]
@@ -93,5 +93,7 @@
 	},
 	"spa": {
 		"redirectUris": []
-	}
+	},
+	"idJag": null,
+	"identifierUriConfiguration": null
 }
