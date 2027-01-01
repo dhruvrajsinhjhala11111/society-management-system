@@ -89,6 +89,10 @@ const Login = () => {
       portal: 'resident',
     });
     setSocialModalProvider(null);
+    if (userData.isNewUser) {
+      setRegSuccess(`Account created with ${payload.provider === 'microsoft' ? 'Microsoft' : 'Google'}. A welcome email was sent to ${userData.email}.`);
+      await new Promise((r) => setTimeout(r, 1200));
+    }
     handleRoleRedirect(userData.role);
   };
 
@@ -245,9 +249,8 @@ const Login = () => {
             </div>
           )}
 
-          {/* Social Sign-In Buttons */}
-          {isLogin && (
-            <div style={{ marginBottom: 20 }}>
+          {/* Google and Microsoft: sign in an existing account, or register a new resident */}
+          <div style={{ marginBottom: 20 }}>
               <div style={{
                 fontSize: '0.74rem',
                 color: 'var(--text-tertiary)',
@@ -257,7 +260,7 @@ const Login = () => {
                 letterSpacing: 0.5,
                 fontWeight: 600,
               }}>
-                Instant Sign In / Sign Up With:
+                {isLogin ? 'Sign in with' : 'Register an account with'}
               </div>
 
               <div style={{
@@ -315,11 +318,10 @@ const Login = () => {
                 letterSpacing: 0.5,
               }}>
                 <div style={{ flex: 1, height: 1, background: 'var(--border-color)' }} />
-                <span style={{ padding: '0 10px' }}>Or With Password</span>
+                <span style={{ padding: '0 10px' }}>{isLogin ? 'Or with password' : 'Or register with email'}</span>
                 <div style={{ flex: 1, height: 1, background: 'var(--border-color)' }} />
               </div>
             </div>
-          )}
 
           {/* Main Form */}
           <form onSubmit={handleSubmit}>
