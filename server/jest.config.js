@@ -1,0 +1,7 @@
+module.exports = {
+  testEnvironment: 'node',
+  testMatch: ['<rootDir>/tests/**/*.test.js'],
+  testTimeout: 30000,
+  // Run tests serially — they share one in-memory MongoDB instance
+  maxWorkers: 1,
+};
