@@ -2,9 +2,16 @@ const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
 const cors = require('cors');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
+const mongoose = require('mongoose');
 const path = require('path');
 const dotenv = require('dotenv');
 const connectDB = require('./config/db');
+const { validateEnv } = require('./config/env');
+const requestId = require('./middleware/requestId');
+const notFound = require('./middleware/notFound');
+const { errorHandler } = require('./middleware/errorHandler');
 const socketHandler = require('./socket');
 const cron = require('node-cron');
 const { generateMonthlyBills, markOverdueBills } = require('./utils/billingCalculator');
@@ -40,13 +47,45 @@ app.set('io', io);
 // Initialize socket handler
 socketHandler(io);
 
+// Trust first proxy hop (Render/Vercel) so rate limiting sees real client IPs
+app.set('trust proxy', 1);
+
+// Security headers (CSP disabled — SPA uses inline styles; other helmet defaults kept)
+app.use(helmet({ contentSecurityPolicy: false }));
+
+// Unique request ID on every request
+app.use(requestId);
+
+// Rate limiting
+const apiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: process.env.RATE_LIMIT_MAX || 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: 'Too many requests, please try again later.' },
+});
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: process.env.RATE_LIMIT_AUTH_MAX || 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: 'Too many authentication attempts, please try again later.' },
+});
+const verifyLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: 'Too many requests, please try again later.' },
+});
+
 // Middleware
 app.use(cors({
   origin: allowedOrigins,
   credentials: true,
 }));
-app.use(express.json({ limit: '20mb' }));
-app.use(express.urlencoded({ limit: '20mb', extended: true }));
+app.use(express.json({ limit: '5mb' }));
+app.use(express.urlencoded({ limit: '5mb', extended: true }));
 
 // Serve static uploads
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
