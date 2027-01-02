@@ -62,6 +62,8 @@ const apiLimiter = rateLimit({
   max: process.env.RATE_LIMIT_MAX || 300,
   standardHeaders: true,
   legacyHeaders: false,
+  // Never rate-limit health checks — Render/load balancers poll them frequently
+  skip: (req) => req.originalUrl.startsWith('/api/health'),
   message: { message: 'Too many requests, please try again later.' },
 });
 const authLimiter = rateLimit({
