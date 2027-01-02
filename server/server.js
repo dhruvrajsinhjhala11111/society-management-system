@@ -90,6 +90,15 @@ app.use(express.urlencoded({ limit: '5mb', extended: true }));
 // Serve static uploads
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
+// Strict rate limits on credential/verification endpoints
+app.use('/api/auth/login', authLimiter);
+app.use('/api/auth/register', authLimiter);
+app.use('/api/auth/forgot-password', authLimiter);
+app.use('/api/auth/reset-password', authLimiter);
+app.use('/api/auth/oauth/login', authLimiter);
+app.use('/api/visitors/verify', verifyLimiter);
+app.use('/api', apiLimiter);
+
 // API Routes
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/properties', require('./routes/properties'));
@@ -100,9 +109,19 @@ app.use('/api/notices', require('./routes/notices'));
 app.use('/api/bookings', require('./routes/bookings'));
 app.use('/api/notifications', require('./routes/notifications'));
 
-// Health check
+// Health checks
+const dbStateNames = ['disconnected', 'connected', 'connecting', 'disconnecting'];
+app.get('/api/health/live', (req, res) => {
+  res.json({ status: 'ok' });
+});
 app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', timestamp: new Date().toISOString() });
+  const dbState = mongoose.connection.readyState;
+  res.json({
+    status: dbState === 1 ? 'ok' : 'degraded',
+    db: dbStateNames[dbState] || 'unknown',
+    uptime: Math.floor(process.uptime()),
+    timestamp: new Date().toISOString(),
+  });
 });
 
 // Seeding logic
@@ -325,26 +344,27 @@ app.post('/api/seed', async (req, res) => {
   }
 });
 
-// Cron Jobs
-cron.schedule('0 0 1 * *', async () => {
-  console.log('🕐 Running monthly bill generation...');
-  await generateMonthlyBills();
-});
+// Cron Jobs (skipped in tests)
+if (process.env.NODE_ENV !== 'test') {
+  cron.schedule('0 0 1 * *', async () => {
+    console.log('🕐 Running monthly bill generation...');
+    await generateMonthlyBills();
+  });
 
-cron.schedule('0 9 * * *', async () => {
-  console.log('🕐 Checking for overdue bills...');
-  await markOverdueBills();
-});
+  cron.schedule('0 9 * * *', async () => {
+    console.log('🕐 Checking for overdue bills...');
+    await markOverdueBills();
+  });
+}
 
-// Error handler
-app.use((err, req, res, next) => {
-  console.error(err.stack);
-  res.status(500).json({ message: 'Internal Server Error' });
-});
+// 404 for unmatched API routes, then central error handler
+app.use(notFound);
+app.use(errorHandler);
 
 // Start Server asynchronously
 const startServer = async () => {
   try {
+    validateEnv();
     await connectDB();
     await seedDefaultData();
 
@@ -376,20 +396,25 @@ const startServer = async () => {
   }
 };
 
-// Graceful shutdown handlers for nodemon and process termination
-const handleGracefulShutdown = () => {
-  server.close(() => {
-    process.exit(0);
-  });
-};
+// Export app for tests; only boot the server outside the test environment
+module.exports = app;
 
-process.once('SIGUSR2', () => {
-  server.close(() => {
-    process.kill(process.pid, 'SIGUSR2');
-  });
-});
-process.on('SIGINT', handleGracefulShutdown);
-process.on('SIGTERM', handleGracefulShutdown);
+if (process.env.NODE_ENV !== 'test') {
+  // Graceful shutdown handlers for nodemon and process termination
+  const handleGracefulShutdown = () => {
+    server.close(() => {
+      process.exit(0);
+    });
+  };
 
-startServer();
+  process.once('SIGUSR2', () => {
+    server.close(() => {
+      process.kill(process.pid, 'SIGUSR2');
+    });
+  });
+  process.on('SIGINT', handleGracefulShutdown);
+  process.on('SIGTERM', handleGracefulShutdown);
+
+  startServer();
+}
 
