@@ -31,12 +31,14 @@ const connectDB = async () => {
     }
   }
 
-  if (isAtlas || isProduction) {
+  // Production must never fall back to an ephemeral DB. In dev/test, an
+  // unreachable configured URI falls through to the local/in-memory fallback.
+  if (isProduction) {
     console.error(`❌ MongoDB connection failed after ${attempts} attempts: ${lastError.message}`);
     process.exit(1);
   }
 
-  console.log(`⚠️ Local MongoDB at ${uri} was not reachable (${lastError.message}).`);
+  console.log(`⚠️ MongoDB at ${uri} was not reachable (${lastError.message}).`);
   console.log(`⚡ Initializing embedded in-memory MongoDB server (non-production only)...`);
   try {
     mongod = await MongoMemoryServer.create();
