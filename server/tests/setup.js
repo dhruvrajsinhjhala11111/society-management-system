@@ -14,7 +14,10 @@ let mongod;
 beforeAll(async () => {
   // launchTimeout covers first-run mongod binary download on slow connections
   mongod = await MongoMemoryServer.create({ instance: { launchTimeout: 120000 } });
-  await mongoose.connect(mongod.getUri());
+  // mongodb driver >=7.6 loads 'os' via dynamic import(), which Jest's CJS
+  // runtime blocks — handshake then lacks client metadata (NODE-7832).
+  // Supplying the adapter synchronously fixes it.
+  await mongoose.connect(mongod.getUri(), { runtimeAdapters: { os: require('os') } });
 });
 
 afterAll(async () => {
