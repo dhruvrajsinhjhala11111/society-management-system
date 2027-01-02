@@ -4,8 +4,15 @@ const { MongoMemoryServer } = require('mongodb-memory-server');
 let mongod = null;
 
 const connectDB = async () => {
+  const isProduction = process.env.NODE_ENV === 'production';
   const uri = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/society_management';
   const isAtlas = uri.includes('mongodb+srv://');
+
+  // In-memory MongoDB is only permitted outside production.
+  // In production a missing/unreachable MONGO_URI must fail startup — never serve an ephemeral DB.
+  if (isProduction && !process.env.MONGO_URI) {
+    throw new Error('MONGO_URI is required in production. In-memory MongoDB fallback is disabled.');
+  }
 
   // Atlas clusters can be briefly flaky; retry a few times before giving up
   const attempts = isAtlas ? 4 : 1;
@@ -24,14 +31,13 @@ const connectDB = async () => {
     }
   }
 
-  // Never silently fall back to an ephemeral in-memory DB when Atlas is configured
-  if (isAtlas) {
-    console.error(`❌ MongoDB Atlas connection failed after ${attempts} attempts: ${lastError.message}`);
+  if (isAtlas || isProduction) {
+    console.error(`❌ MongoDB connection failed after ${attempts} attempts: ${lastError.message}`);
     process.exit(1);
   }
 
   console.log(`⚠️ Local MongoDB at ${uri} was not reachable (${lastError.message}).`);
-  console.log(`⚡ Initializing embedded in-memory MongoDB server...`);
+  console.log(`⚡ Initializing embedded in-memory MongoDB server (non-production only)...`);
   try {
     mongod = await MongoMemoryServer.create();
     const memUri = mongod.getUri();
