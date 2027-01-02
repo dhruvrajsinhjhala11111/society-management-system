@@ -12,7 +12,8 @@ const { MongoMemoryServer } = require('mongodb-memory-server');
 let mongod;
 
 beforeAll(async () => {
-  mongod = await MongoMemoryServer.create();
+  // launchTimeout covers first-run mongod binary download on slow connections
+  mongod = await MongoMemoryServer.create({ instance: { launchTimeout: 120000 } });
   await mongoose.connect(mongod.getUri());
 });
 

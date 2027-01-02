@@ -42,7 +42,7 @@ const connectDB = async () => {
   try {
     // Lazy-loaded: devDependency only, never present in production installs
     const { MongoMemoryServer } = require('mongodb-memory-server');
-    mongod = await MongoMemoryServer.create();
+    mongod = await MongoMemoryServer.create({ instance: { launchTimeout: 120000 } });
     const memUri = mongod.getUri();
     const conn = await mongoose.connect(memUri);
     console.log(`✅ In-Memory MongoDB Connected at ${memUri}`);
