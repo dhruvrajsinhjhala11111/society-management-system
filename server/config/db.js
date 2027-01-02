@@ -1,5 +1,4 @@
 const mongoose = require('mongoose');
-const { MongoMemoryServer } = require('mongodb-memory-server');
 
 let mongod = null;
 
@@ -41,6 +40,8 @@ const connectDB = async () => {
   console.log(`⚠️ MongoDB at ${uri} was not reachable (${lastError.message}).`);
   console.log(`⚡ Initializing embedded in-memory MongoDB server (non-production only)...`);
   try {
+    // Lazy-loaded: devDependency only, never present in production installs
+    const { MongoMemoryServer } = require('mongodb-memory-server');
     mongod = await MongoMemoryServer.create();
     const memUri = mongod.getUri();
     const conn = await mongoose.connect(memUri);
